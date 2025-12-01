@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/SRRIP/libquantum.cfg > outputs/hw4/SRRIP/libquantum/libquantum.log 2>&1 &

@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/SRRIP/streamcluster_8c_simlarge.cfg > outputs/hw4/SRRIP/streamcluster_8c_simlarge/streamcluster.log 2>&1 &

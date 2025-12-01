@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/LFU/soplex.cfg > outputs/hw4/LFU/soplex/soplex.log 2>&1 &

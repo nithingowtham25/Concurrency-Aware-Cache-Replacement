@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/SRRIP/cactusADM.cfg > outputs/hw4/SRRIP/cactusADM/cactusADM.log 2>&1 &

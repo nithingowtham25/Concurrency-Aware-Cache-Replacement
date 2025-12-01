@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/SRRIP/xalancbmk.cfg > outputs/hw4/SRRIP/xalancbmk/xalancbmk.log 2>&1 &

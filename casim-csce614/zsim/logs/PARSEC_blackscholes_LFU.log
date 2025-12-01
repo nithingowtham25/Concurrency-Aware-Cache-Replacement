@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/LFU/blackscholes_8c_simlarge.cfg > outputs/hw4/LFU/blackscholes_8c_simlarge/blackscholes.log 2>&1 &

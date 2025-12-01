@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/LFU/mcf.cfg > outputs/hw4/LFU/mcf/mcf.log 2>&1 &

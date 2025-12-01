@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/LFU/libquantum.cfg > outputs/hw4/LFU/libquantum/libquantum.log 2>&1 &

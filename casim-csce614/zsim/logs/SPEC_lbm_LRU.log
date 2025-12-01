@@ -1,0 +1,1 @@
+./build/opt/zsim configs/hw4/LRU/lbm.cfg > outputs/hw4/LRU/lbm/lbm.log 2>&1 &
