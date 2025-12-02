@@ -23,8 +23,10 @@
  * this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+
 #ifndef CACHE_H_
 #define CACHE_H_
+
 
 #include "cache_arrays.h"
 #include "coherence_ctrls.h"
@@ -33,8 +35,11 @@
 #include "memory_hierarchy.h"
 #include "repl_policies.h"
 #include "stats.h"
+#include "pmc_tracker.h"
+
 
 class Network;
+
 
 /* General coherent modular cache. The replacement policy and cache array are
  * pretty much mix and match. The coherence controller interfaces are general
@@ -47,23 +52,34 @@ class Cache : public BaseCache {
         CacheArray* array;
         ReplPolicy* rp;
 
+        // ==========================================
+        // THIS IS THE LINE YOU WERE MISSING:
+        PMCTracker* pmcTracker; 
+        // ==========================================
+
         uint32_t numLines;
+
 
         //Latencies
         uint32_t accLat; //latency of a normal access (could split in get/put, probably not needed)
         uint32_t invLat; //latency of an invalidation
 
+
         g_string name;
+
 
     public:
         Cache(uint32_t _numLines, CC* _cc, CacheArray* _array, ReplPolicy* _rp, uint32_t _accLat, uint32_t _invLat, const g_string& _name);
+
 
         const char* getName();
         void setParents(uint32_t _childId, const g_vector<MemObject*>& parents, Network* network);
         void setChildren(const g_vector<BaseCache*>& children, Network* network);
         void initStats(AggregateStat* parentStat);
 
+
         virtual uint64_t access(MemReq& req);
+
 
         //NOTE: reqWriteback is pulled up to true, but not pulled down to false.
         virtual uint64_t invalidate(const InvReq& req) {
@@ -71,11 +87,14 @@ class Cache : public BaseCache {
             return finishInvalidate(req);
         }
 
+
     protected:
         void initCacheStats(AggregateStat* cacheStat);
+
 
         void startInvalidate(); // grabs cc's downLock
         uint64_t finishInvalidate(const InvReq& req); // performs inv and releases downLock
 };
+
 
 #endif  // CACHE_H_

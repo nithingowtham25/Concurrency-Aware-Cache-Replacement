@@ -23,27 +23,40 @@
  * this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+
 #include "cache.h"
 #include "hash.h"
-
 #include "event_recorder.h"
 #include "timing_event.h"
 #include "zsim.h"
+#include "care_repl.h"  // Added for CAREReplPolicy casting
+
 
 Cache::Cache(uint32_t _numLines, CC* _cc, CacheArray* _array, ReplPolicy* _rp, uint32_t _accLat, uint32_t _invLat, const g_string& _name)
-    : cc(_cc), array(_array), rp(_rp), numLines(_numLines), accLat(_accLat), invLat(_invLat), name(_name) {}
+    : cc(_cc), array(_array), rp(_rp), numLines(_numLines), accLat(_accLat), invLat(_invLat), name(_name) {
+    
+    // Initialize PMC Tracker
+    // Get number of cores from zsim global info
+    uint32_t systemNumCores = zinfo->numCores; 
+    uint32_t mshrSize = 64; // Standard MSHR size, adjust if needed
+    pmcTracker = new PMCTracker(systemNumCores, mshrSize, accLat);
+}
+
 
 const char* Cache::getName() {
     return name.c_str();
 }
 
+
 void Cache::setParents(uint32_t childId, const g_vector<MemObject*>& parents, Network* network) {
     cc->setParents(childId, parents, network);
 }
 
+
 void Cache::setChildren(const g_vector<BaseCache*>& children, Network* network) {
     cc->setChildren(children, network);
 }
+
 
 void Cache::initStats(AggregateStat* parentStat) {
     AggregateStat* cacheStat = new AggregateStat();
@@ -52,18 +65,39 @@ void Cache::initStats(AggregateStat* parentStat) {
     parentStat->append(cacheStat);
 }
 
+
 void Cache::initCacheStats(AggregateStat* cacheStat) {
     cc->initStats(cacheStat);
     array->initStats(cacheStat);
     rp->initStats(cacheStat);
 }
 
+
 uint64_t Cache::access(MemReq& req) {
+    // Update PMC state to current cycle (catch up from last access)
+    pmcTracker->updatePMC(req.cycle);
+    
+    // Record this specific access for PMC tracking
+    pmcTracker->recordAccess(req.srcId, req.cycle);
+
     uint64_t respCycle = req.cycle;
     bool skipAccess = cc->startAccess(req); //may need to skip access due to races (NOTE: may change req.type!)
+    
     if (likely(!skipAccess)) {
         bool updateReplacement = (req.type == GETS) || (req.type == GETX);
+        
+        // Perform cache lookup
         int32_t lineId = array->lookup(req.lineAddr, &req, updateReplacement);
+        
+        // Track MSHR for miss PMC calculation
+        int32_t mshrIdx = -1;
+        bool isMiss = (lineId == -1);
+        
+        if (isMiss) {
+            // Allocate MSHR entry to track this miss
+            mshrIdx = pmcTracker->allocateMSHR(req.srcId, req.lineAddr, req.cycle);
+        }
+        
         respCycle += accLat;
 
         if (lineId == -1 && cc->shouldAllocate(req)) {
@@ -76,8 +110,30 @@ uint64_t Cache::access(MemReq& req) {
             //NOTE: We might be "evicting" an invalid line for all we know. Coherence controllers will know what to do
             cc->processEviction(req, wbLineAddr, lineId, respCycle); //1. if needed, send invalidates/downgrades to lower level
 
+            // Before postinsert, get PMC value and pass it to CARE policy if applicable
+            if (mshrIdx >= 0) {
+                // Update PMC one more time before getting the value
+                pmcTracker->updatePMC(respCycle);
+                
+                double pmcValue = pmcTracker->getMSHRPMC(mshrIdx);
+                
+                // Pass PMC to CARE policy if it's being used
+                CAREReplPolicy* careRp = dynamic_cast<CAREReplPolicy*>(rp);
+                if (careRp) {
+                    careRp->setNextPMC(pmcValue);
+                }
+                
+                // Deallocate MSHR now that we have the PMC value
+                pmcTracker->deallocateMSHR(mshrIdx);
+            }
+
             array->postinsert(req.lineAddr, &req, lineId); //do the actual insertion. NOTE: Now we must split insert into a 2-phase thing because cc unlocks us.
+        } else if (isMiss && mshrIdx >= 0) {
+            // Miss but no allocation (e.g., filtered access)
+            // Still clean up the MSHR entry
+            pmcTracker->deallocateMSHR(mshrIdx);
         }
+        
         // Enforce single-record invariant: Writeback access may have a timing
         // record. If so, read it.
         EventRecorder* evRec = zinfo->eventRecorders[req.srcId];
@@ -125,9 +181,11 @@ uint64_t Cache::access(MemReq& req) {
     return respCycle;
 }
 
+
 void Cache::startInvalidate() {
     cc->startInv(); //note we don't grab tcc; tcc serializes multiple up accesses, down accesses don't see it
 }
+
 
 uint64_t Cache::finishInvalidate(const InvReq& req) {
     int32_t lineId = array->lookup(req.lineAddr, nullptr, false);

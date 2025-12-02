@@ -3,6 +3,7 @@
 
 #include "repl_policies.h"
 #include "mtrand.h"
+#include "memory_hierarchy.h"
 
 /*
  * CARE: Concurrency-Aware Enhanced Replacement (LLC Only)
@@ -34,6 +35,7 @@
 
 class CAREReplPolicy : public ReplPolicy {
 private:
+    double nextPMCVal = 0.0;
     static const uint32_t SHT_ENTRIES   = 16384;   // 14-bit index
     static const uint32_t PERIOD_MISSES = 16384;   // DTRM period
 
@@ -74,6 +76,7 @@ public:
     // ============================================================
     // Constructor
     // ============================================================
+    void setNextPMC(double val) { nextPMCVal = val; }
     explicit CAREReplPolicy(uint32_t _numLines)
         : numLines(_numLines),
           PMC_low(50),
@@ -131,12 +134,14 @@ public:
                 return;
             }
 
-            uint64_t pcv  = req ? req->pc : 0;
+            uint64_t pcv  = req ? req->lineAddr : 0;
             bool     pf   = req && req->is(MemReq::PREFETCH);
             uint16_t s    = makeSignature(pcv, pf);
             sig[id] = s;
 
-            double  pmcVal = req ? req->pmc : 0.0;
+            //double  pmcVal = req ? req->pmc : 0.0;
+            double pmcVal = nextPMCVal;
+            nextPMCVal=0.0;
             uint8_t q      = quantizePMC(pmcVal);
             pmcs[id] = q;
 
@@ -243,8 +248,8 @@ private:
     // ============================================================
     // Helpers — signatures, PMC quantization, prediction, DTRM
     // ============================================================
-    inline uint16_t makeSignature(uint64_t pc, bool prefetch) const {
-        uint16_t s = (uint16_t)((pc ^ (pc >> 2) ^ (pc >> 5)) & 0x3FFFu);
+    inline uint16_t makeSignature(uint64_t lineAddr, bool prefetch) const {
+        uint16_t s = (uint16_t)((lineAddr ^ (lineAddr >> 2) ^ (lineAddr  >> 5)) & 0x3FFFu);
         if (prefetch) s ^= (1u << 13);
         return s;
     }

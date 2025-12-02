@@ -83,10 +83,10 @@ struct MemReq {
     uint64_t cycle; //cycle where request arrives at component
 
     // PC that caused this access (for CARE signatures)
-    uint64_t  pc;
+    // uint64_t  pc;
 
-    // PMC value (for CARE; written at LLC fill time)
-    double    pmc;
+    // // PMC value (for CARE; written at LLC fill time)
+    // double    pmc;
 
     //Used for race detection/sync
     lock_t* childLock;
