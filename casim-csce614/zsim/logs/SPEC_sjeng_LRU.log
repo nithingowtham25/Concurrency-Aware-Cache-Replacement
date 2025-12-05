@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LRU/sjeng.cfg > outputs/hw4/LRU/sjeng/sjeng.log 2>&1 &

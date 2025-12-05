@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/gcc.cfg > outputs/hw4/SRRIP/gcc/gcc.log 2>&1 &

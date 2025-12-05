@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/namd.cfg > outputs/hw4/SRRIP/namd/namd.log 2>&1 &

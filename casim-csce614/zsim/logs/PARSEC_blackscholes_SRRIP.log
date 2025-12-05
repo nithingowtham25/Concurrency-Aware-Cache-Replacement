@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/blackscholes_8c_simlarge.cfg > outputs/hw4/SRRIP/blackscholes_8c_simlarge/blackscholes.log 2>&1 &

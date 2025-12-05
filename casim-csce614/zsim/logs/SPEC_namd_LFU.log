@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/namd.cfg > outputs/hw4/LFU/namd/namd.log 2>&1 &

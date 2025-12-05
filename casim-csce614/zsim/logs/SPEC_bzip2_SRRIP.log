@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/bzip2.cfg > outputs/hw4/SRRIP/bzip2/bzip2.log 2>&1 &

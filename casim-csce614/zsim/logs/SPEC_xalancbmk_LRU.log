@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LRU/xalancbmk.cfg > outputs/hw4/LRU/xalancbmk/xalancbmk.log 2>&1 &

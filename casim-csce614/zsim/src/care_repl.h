@@ -153,8 +153,23 @@ public:
             // Signature-based prediction → EPV
             Prediction p = predict(s);
 
-            if (p.reuse == HIGH_R)         epv[id] = 0;
-            else if (p.reuse == LOW_R)     epv[id] = 3;
+            if (p.reuse == HIGH_R) {
+                 epv[id] = 0;
+            }
+            else if (p.reuse == LOW_R) {
+                 // [IMPROVEMENT]: Cost-Awareness & Scan Resistance Logic
+                 // If it's a HIGH COST miss (even if reuse is low), don't evict immediately.
+                 // Use epv=2 (Long) to protect IPC.
+                 if (p.cost == HIGH_C) {
+                     epv[id] = 2;
+                 }
+                 else {
+                     // [IMPROVEMENT]: Bimodal Insertion Policy (BIP)
+                     // With ~3% probability, insert at epv=2 to break thrashing loops.
+                     if (rnd.randInt(32) == 0) epv[id] = 2;
+                     else                      epv[id] = 3;
+                 }
+            }
             else { // Moderate reuse
                 if      (p.cost == HIGH_C) epv[id] = 0;
                 else if (p.cost == LOW_C)  epv[id] = 3;
@@ -209,38 +224,37 @@ public:
     // ============================================================
     // rank() — EPV-based selection
     // ============================================================
-    template <typename C>
-    inline uint32_t rank(const MemReq* /*req*/, C cands) {
-        // Prefer invalid entries
-        if (cc) {
-            for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
-                uint32_t id = *ci;
-                if (!cc->isValid(id)) return id;
+template <typename C>
+inline uint32_t rank(const MemReq* req, C cands) {
+    // Prefer invalid entries
+    for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+        uint32_t id = *ci;
+        if (!valid[id]) return id;
+    }
+
+    // Choose among EPV==3 uniformly
+    while (true) {
+        uint32_t chosen = (uint32_t)-1;
+        uint32_t seen   = 0;
+
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            uint32_t id = *ci;
+            if (epv[id] == 3) {
+                seen++;
+                if (rnd.randInt(seen - 1) == 0)
+                    chosen = id;
             }
         }
+        if (seen > 0) return chosen;
 
-        // Choose among EPV==3 uniformly
-        while (true) {
-            uint32_t chosen = (uint32_t)-1;
-            uint32_t seen   = 0;
-
-            for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
-                uint32_t id = *ci;
-                if (epv[id] == 3) {
-                    seen++;
-                    if (rnd.randInt(seen - 1) == 0)
-                        chosen = id;
-                }
-            }
-            if (seen > 0) return chosen;
-
-            // Age EPVs
-            for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
-                uint32_t id = *ci;
-                if (epv[id] < 3) epv[id]++;
-            }
+        // Age EPVs
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            uint32_t id = *ci;
+            if (epv[id] < 3) epv[id]++;
         }
     }
+}
+
 
     DECL_RANK_BINDINGS;
 
@@ -249,7 +263,10 @@ private:
     // Helpers — signatures, PMC quantization, prediction, DTRM
     // ============================================================
     inline uint16_t makeSignature(uint64_t lineAddr, bool prefetch) const {
-        uint16_t s = (uint16_t)((lineAddr ^ (lineAddr >> 2) ^ (lineAddr  >> 5)) & 0x3FFFu);
+        // [IMPROVEMENT]: Better mixing of Line Address bits
+        // Mixing higher bits (>>6 and >>12) helps capture spatial/page locality better than
+        // just the lowest bits, improving stability when PC is unavailable.
+        uint16_t s = (uint16_t)((lineAddr ^ (lineAddr >> 6) ^ (lineAddr >> 12)) & 0x3FFFu);
         if (prefetch) s ^= (1u << 13);
         return s;
     }

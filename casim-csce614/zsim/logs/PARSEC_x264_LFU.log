@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/x264_8c_simlarge.cfg > outputs/hw4/LFU/x264_8c_simlarge/x264.log 2>&1 &

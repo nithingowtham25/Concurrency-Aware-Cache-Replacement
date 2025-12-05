@@ -1,3 +1,4 @@
 benchmarks/
+venv/
 single-benchmark.zip
 *.pyc

@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/calculix.cfg > outputs/hw4/LFU/calculix/calculix.log 2>&1 &

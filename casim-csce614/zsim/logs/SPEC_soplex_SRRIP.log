@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/soplex.cfg > outputs/hw4/SRRIP/soplex/soplex.log 2>&1 &

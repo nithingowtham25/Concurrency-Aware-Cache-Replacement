@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/streamcluster_8c_simlarge.cfg > outputs/hw4/LFU/streamcluster_8c_simlarge/streamcluster.log 2>&1 &

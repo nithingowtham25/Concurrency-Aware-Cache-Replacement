@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/gcc.cfg > outputs/hw4/LFU/gcc/gcc.log 2>&1 &

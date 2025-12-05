@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/SRRIP/mcf.cfg > outputs/hw4/SRRIP/mcf/mcf.log 2>&1 &

@@ -1,1 +1,0 @@
-./build/opt/zsim configs/hw4/LFU/swaptions_8c_simlarge.cfg > outputs/hw4/LFU/swaptions_8c_simlarge/swaptions.log 2>&1 &
