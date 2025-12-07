@@ -1,38 +1,38 @@
 #ifndef PMC_TRACKER_H_
 #define PMC_TRACKER_H_
 
-#include <stdint.h>
-#include <vector>
 #include <cstdint>
+#include <vector>
 #include <cassert>
 
 typedef uint64_t Address; 
+
 // PMC Tracker for cache level
 class PMCTracker {
 private:
     uint32_t numCores;
     uint32_t numMSHRs;
     
-    
     // Per-core tracking
-    std::vector<bool> noNewAccess;  // 1 bit per core
-    std::vector<uint32_t> lastAccessCycle;  // Track last access cycle per core
-    uint32_t baseAccessCycles;  // Base latency for tag lookup (e.g., 10-20 cycles)
-    
+    std::vector<bool>    noNewAccess;       // 1 bit per core
+    std::vector<uint64_t> lastAccessCycle;  // last access cycle per core
+    uint32_t baseAccessCycles;              // "base" latency for tag lookup
+    uint64_t lastGlobalUpdateCycle;         // last cycle we integrated PMC
+
     // MSHR tracking
     struct MSHREntry {
-        bool valid;
+        bool     valid;
         uint32_t coreId;
-        Address lineAddr;
-        double pmc;  // Accumulated PMC value
-        uint64_t issueTime;  // When miss was issued
+        Address  lineAddr;
+        double   pmc;        // accumulated PMC
+        uint64_t issueTime;  // when miss was issued
         
         MSHREntry() : valid(false), coreId(0), lineAddr(0), pmc(0.0), issueTime(0) {}
     };
     
     std::vector<MSHREntry> mshr;
     
-    // Lookup table for division (1/N for N=1 to 64)
+    // Lookup table for 1/N, N=1..64
     static constexpr double divisionLUT[65] = {
         0.0, 1.0, 0.5, 0.333333, 0.25, 0.2, 0.166667, 0.142857, 0.125,
         0.111111, 0.1, 0.090909, 0.083333, 0.076923, 0.071429, 0.066667,
@@ -47,7 +47,11 @@ private:
 
 public:
     PMCTracker(uint32_t _numCores, uint32_t _numMSHRs, uint32_t _baseAccessCycles)
-        : numCores(_numCores), numMSHRs(_numMSHRs), baseAccessCycles(_baseAccessCycles) {
+        : numCores(_numCores),
+          numMSHRs(_numMSHRs),
+          baseAccessCycles(_baseAccessCycles),
+          lastGlobalUpdateCycle(0)
+    {
         noNewAccess.resize(numCores, false);
         lastAccessCycle.resize(numCores, 0);
         mshr.resize(numMSHRs);
@@ -56,7 +60,7 @@ public:
     // Called on every cache access (hit or miss)
     void recordAccess(uint32_t coreId, uint64_t cycle) {
         assert(coreId < numCores);
-        noNewAccess[coreId] = false;
+        noNewAccess[coreId]  = false;
         lastAccessCycle[coreId] = cycle;
     }
     
@@ -64,60 +68,62 @@ public:
     int32_t allocateMSHR(uint32_t coreId, Address lineAddr, uint64_t cycle) {
         for (uint32_t i = 0; i < numMSHRs; i++) {
             if (!mshr[i].valid) {
-                mshr[i].valid = true;
-                mshr[i].coreId = coreId;
-                mshr[i].lineAddr = lineAddr;
-                mshr[i].pmc = 0.0;
+                mshr[i].valid     = true;
+                mshr[i].coreId    = coreId;
+                mshr[i].lineAddr  = lineAddr;
+                mshr[i].pmc       = 0.0;
                 mshr[i].issueTime = cycle;
-                return i;
+                return (int32_t)i;
             }
         }
         return -1;  // No free MSHR entry
     }
     
-    // Get PMC value when miss is served
     double getMSHRPMC(int32_t mshrIdx) {
-        assert(mshrIdx >= 0 && mshrIdx < (int32_t)numMSHRs);
+        assert(mshrIdx >= 0 && (uint32_t)mshrIdx < numMSHRs);
         assert(mshr[mshrIdx].valid);
         return mshr[mshrIdx].pmc;
     }
     
-    // Deallocate MSHR entry when miss is served
     void deallocateMSHR(int32_t mshrIdx) {
-        assert(mshrIdx >= 0 && mshrIdx < (int32_t)numMSHRs);
+        assert(mshrIdx >= 0 && (uint32_t)mshrIdx < numMSHRs);
         mshr[mshrIdx].valid = false;
-        mshr[mshrIdx].pmc = 0.0;
+        mshr[mshrIdx].pmc   = 0.0;
     }
     
-    // Called every cycle to update PMC (Algorithm 1 from paper)
+    // Event-driven PMC integration between lastGlobalUpdateCycle and currentCycle
     void updatePMC(uint64_t currentCycle) {
-        // Update NoNewAccess flags
+        if (currentCycle <= lastGlobalUpdateCycle) return;
+
+        uint64_t delta = currentCycle - lastGlobalUpdateCycle;
+        lastGlobalUpdateCycle = currentCycle;
+
+        // Update NoNewAccess flags based on lastAccessCycle + baseAccessCycles
         for (uint32_t x = 0; x < numCores; x++) {
-            // If no new access within base access cycles, set NoNewAccess
-            if (currentCycle > lastAccessCycle[x] + baseAccessCycles) {
+            if (currentCycle > lastAccessCycle[x] + baseAccessCycles)
                 noNewAccess[x] = true;
-            }
+            else
+                noNewAccess[x] = false;
         }
-        
-        // Update PMC for each core
+
+        // Accumulate PMC proportionally to delta for pure-miss cycles
         for (uint32_t x = 0; x < numCores; x++) {
-            if (noNewAccess[x]) {
-                // Count outstanding misses from core x
-                uint32_t Nx = 0;
-                for (uint32_t i = 0; i < numMSHRs; i++) {
-                    if (mshr[i].valid && mshr[i].coreId == x) {
-                        Nx++;
-                    }
-                }
-                
-                // Update PMC for all outstanding misses from core x
-                if (Nx > 0) {
-                    double increment = (Nx <= 64) ? divisionLUT[Nx] : (1.0 / Nx);
-                    for (uint32_t i = 0; i < numMSHRs; i++) {
-                        if (mshr[i].valid && mshr[i].coreId == x) {
-                            mshr[i].pmc += increment;
-                        }
-                    }
+            if (!noNewAccess[x]) continue;
+
+            // Count outstanding misses for core x
+            uint32_t Nx = 0;
+            for (uint32_t i = 0; i < numMSHRs; i++) {
+                if (mshr[i].valid && mshr[i].coreId == x) Nx++;
+            }
+            if (Nx == 0) continue;
+
+            double incrPerCycle = (Nx <= 64) ? divisionLUT[Nx] : (1.0 / Nx);
+            double totalIncr    = incrPerCycle * (double)delta;
+
+            // Add to all misses from this core
+            for (uint32_t i = 0; i < numMSHRs; i++) {
+                if (mshr[i].valid && mshr[i].coreId == x) {
+                    mshr[i].pmc += totalIncr;
                 }
             }
         }

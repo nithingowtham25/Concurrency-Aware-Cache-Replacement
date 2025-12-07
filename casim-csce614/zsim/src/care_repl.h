@@ -48,6 +48,10 @@ private:
     uint8_t*  pmcs;    // 0,1,3 (quantized PMC)
     uint16_t* sig;     // 14-bit signature
 
+    // Prefetch-related metadata
+    uint8_t*  prefOrigin;   // 1 if this line was filled by a prefetch
+    uint8_t*  demandSeen;   // 1 if this line has seen at least one demand hit
+
     // -------- Signature History Table --------
     struct SHTEntry {
         uint8_t RC; // reuse confidence (0..7)
@@ -92,6 +96,9 @@ public:
         sig   = gm_calloc<uint16_t>(numLines);
         sht   = gm_calloc<SHTEntry>(SHT_ENTRIES);
 
+        prefOrigin = gm_calloc<uint8_t>(numLines);
+        demandSeen = gm_calloc<uint8_t>(numLines);
+
         for (uint32_t i = 0; i < numLines; i++) {
             valid[i] = 0;
             epv[i]   = 3;
@@ -112,6 +119,8 @@ public:
         gm_free(pmcs);
         gm_free(sig);
         gm_free(sht);
+        gm_free(prefOrigin);
+        gm_free(demandSeen);
     }
 
     // ============================================================
@@ -131,6 +140,8 @@ public:
                 epv[id]  = 3;
                 pmcs[id] = 0;
                 sig[id]  = 0;
+                prefOrigin[id] = 0;
+                demandSeen[id] = 0;
                 return;
             }
 
@@ -138,6 +149,10 @@ public:
             bool     pf   = req && req->is(MemReq::PREFETCH);
             uint16_t s    = makeSignature(pcv, pf);
             sig[id] = s;
+
+            // Prefetch origin metadata
+            prefOrigin[id] = pf ? 1 : 0;
+            demandSeen[id] = 0;
 
             //double  pmcVal = req ? req->pmc : 0.0;
             double pmcVal = nextPMCVal;
@@ -153,7 +168,7 @@ public:
             // Signature-based prediction → EPV
             Prediction p = predict(s);
 
-            if (p.reuse == HIGH_R) {
+    /*    if (p.reuse == HIGH_R) {
                  epv[id] = 0;
             }
             else if (p.reuse == LOW_R) {
@@ -174,21 +189,65 @@ public:
                 if      (p.cost == HIGH_C) epv[id] = 0;
                 else if (p.cost == LOW_C)  epv[id] = 3;
                 else                       epv[id] = 2;
+            } */
+
+            if (p.reuse == HIGH_R) {
+                // High-Reuse  → EPV = 0
+                epv[id] = 0;
             }
+            else if (p.reuse == LOW_R) {
+                // Low-Reuse   → EPV = 3   (independent of cost)
+                epv[id] = 3;
+            }
+            else { // MODERATE_R
+                // Moderate-Reuse + Cost
+                if      (p.cost == HIGH_C) epv[id] = 0; // protect high-cost
+                else if (p.cost == LOW_C)  epv[id] = 3; // evict low-cost
+                else                       epv[id] = 2; // middle ground
+            }
+
             return;
         }
 
         // --------------- HIT ----------------
         if (!req || isWriteback) return;
 
+        bool isPrefetchAccess = req->is(MemReq::PREFETCH);
+        bool isDemandAccess   = !isPrefetchAccess;  // GETS/GETX etc.
+
         uint16_t s = sig[id];
         SHTEntry &e = sht[s];
 
+        // Reuse tracking (RC) stays the same, regardless of prefetch/demand
         if (!Rflag[id]) {
             Rflag[id] = 1;
             if (e.RC < 7) e.RC++;
         }
 
+        // Prefetch-aware EPV handling
+        if (prefOrigin[id]) {
+            // This line was brought by a prefetch
+
+            if (!demandSeen[id]) {
+                // No demand has hit it yet
+                if (isDemandAccess) {
+                    // First demand hit on a prefetched block: keep it easy to evict
+                    epv[id] = 3;
+                    demandSeen[id] = 1;
+                } else {
+                    // Prefetch-only re-references: DO NOT update EPV
+                    // (RC already updated above)
+                }
+                return;
+            } else {
+                // We've already seen a demand access before
+                // Any further demand or prefetch hits: protect it (EPV = 0)
+                epv[id] = 0;
+                return;
+            }
+        }
+
+        // Non-prefetched lines: original CARE hit logic
         Prediction p = predict(s);
 
         if (p.reuse == HIGH_R || p.reuse == MODERATE_R)
@@ -219,6 +278,8 @@ public:
         Rflag[id] = 0;
         pmcs[id]  = 0;
         sig[id]   = 0;
+        prefOrigin[id] = 0;
+        demandSeen[id] = 0;
     }
 
     // ============================================================
