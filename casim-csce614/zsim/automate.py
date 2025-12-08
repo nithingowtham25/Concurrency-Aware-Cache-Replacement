@@ -20,21 +20,19 @@ BENCHMARKS = {
     ]
 }
 
-REPL_POLICY = "CARE"
+# NEW: multiple replacement policies
+POLICIES = ["CARE", "LRU", "LFU", "SRRIP"]
+
 RUNSCRIPT = "./projectrunscript"
 LOG_DIR = "./logs"
-CHECK_INTERVAL = 5   # seconds between checks
+CHECK_INTERVAL = 5
 EXTRA_PATTERNS = []
 
 # ------------------------------
 # UTILITIES
 # ------------------------------
+
 def list_processes():
-    """
-    Returns list of tuples (pid:int, ppid:int, pgid:int, cmd:str, state:str).
-    'state' is the process state (R,S,Z,...)
-    """
-    # Added 'pgrp' to the ps command to track Process Group IDs
     try:
         ps = subprocess.run(
             ["ps", "-eo", "pid,ppid,pgrp,stat,cmd"],
@@ -49,7 +47,6 @@ def list_processes():
     lines = ps.stdout.strip().splitlines()
     procs = []
     for line in lines[1:]:
-        # Split into 4 specific parts + remainder for cmd
         parts = line.strip().split(None, 4)
         if len(parts) < 5:
             continue
@@ -60,17 +57,12 @@ def list_processes():
             continue
     return procs
 
+
 def wait_until_quiescent(parent_pid, pgid, timeout=None):
-    """
-    Waits until no processes remain in the target Process Group (PGID).
-    This avoids matching unrelated system processes (like /usr/bin/gcc).
-    """
     start = time.time()
     while True:
         proc_list = list_processes()
 
-        # Filter active PIDs strictly by Process Group ID
-        # We ignore Zombie ('Z') processes as they are already dead
         active_pids = {
             p for p, pp, pg, cmd, s in proc_list
             if pg == pgid and 'Z' not in s
@@ -82,51 +74,45 @@ def wait_until_quiescent(parent_pid, pgid, timeout=None):
         if timeout and (time.time() - start) > timeout:
             return False
 
-        # Improved logging: Show exactly what commands are keeping us waiting
         if len(active_pids) > 0:
             sample_cmds = []
-            # Show the first 3 commands to help debug
             for p in list(active_pids)[:3]:
                 for info in proc_list:
                     if info[0] == p:
-                        # Show PID and first 40 chars of command
-                        sample_cmds.append(f"[{p}] {info[3][:40]}...") 
+                        sample_cmds.append(f"[{p}] {info[3][:40]}...")
                         break
-            
+
             print(f"   waiting: {len(active_pids)} active PIDs in PGID {pgid}. "
                   f"Examples: {', '.join(sample_cmds)}")
-        
+
         time.sleep(CHECK_INTERVAL)
 
-def run_benchmark(suite, benchmark):
-    log_file = os.path.join(LOG_DIR, f"{suite}{benchmark}{REPL_POLICY}.log")
-    print(f"\n🚀 Starting {suite} {benchmark} [{REPL_POLICY}]  -> log: {log_file}")
+
+def run_benchmark(suite, benchmark, policy):
+    log_file = os.path.join(LOG_DIR, f"{suite}_{benchmark}_{policy}.log")
+    print(f"\n🚀 Starting {suite} {benchmark} [{policy}] -> log: {log_file}")
 
     with open(log_file, "w", encoding="utf-8") as log:
-        # start_new_session=True creates a new process group
-        # This ensures all children (benchmark, wrappers) share the same PGID
         try:
             proc = subprocess.Popen(
-                [RUNSCRIPT, suite, benchmark, REPL_POLICY],
+                [RUNSCRIPT, suite, benchmark, policy],
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
-                start_new_session=True  
+                start_new_session=True
             )
         except FileNotFoundError:
             print(f"❌ Error: Runscript '{RUNSCRIPT}' not found.")
             return
 
-        # Capture the Process Group ID (same as PID of the new process leader)
         try:
             pgid = os.getpgid(proc.pid)
         except ProcessLookupError:
-            print(f"   ⚠ Process exited immediately.")
+            print("   ⚠ Process exited immediately.")
             return
 
-        print(f"   launched parent pid={proc.pid} in pgid={pgid}")
+        print(f"   launched pid={proc.pid} in pgid={pgid}")
 
-        # Pass PGID to the waiter instead of relying on string matching
         ok = wait_until_quiescent(proc.pid, pgid)
 
         try:
@@ -135,19 +121,22 @@ def run_benchmark(suite, benchmark):
             pass
 
         if ok:
-            print(f"✅ Completed {suite} {benchmark} [{REPL_POLICY}]")
+            print(f"✅ Completed {suite} {benchmark} [{policy}]")
         else:
-            print(f"⚠ Timeout waiting for {suite} {benchmark} [{REPL_POLICY}]")
+            print(f"⚠ Timeout waiting for {suite} {benchmark} [{policy}]")
+
 
 def main():
     os.makedirs(LOG_DIR, exist_ok=True)
-    print(f"🏁 Running benchmarks sequentially with policy [{REPL_POLICY}]")
-    
+    print(f"🏁 Running benchmarks for policies: {POLICIES}")
+
     for suite, benchmarks in BENCHMARKS.items():
         for benchmark in benchmarks:
-            run_benchmark(suite, benchmark)
-            
-    print("🎯 All scheduled benchmarks finished (or attempted).")
+            for policy in POLICIES:
+                run_benchmark(suite, benchmark, policy)
+
+    print("🎯 All benchmarks for all policies finished.")
+
 
 if __name__ == "__main__":
     main()
