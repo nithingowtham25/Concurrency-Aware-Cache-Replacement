@@ -22,9 +22,6 @@ This project aims to improve system performance (IPC) by prioritizing the retent
 We implemented the PMC metric to quantify the true cost of a cache miss. PMC measures the fraction of cycles a miss spends stalling the core (Pure Miss Cycles) versus cycles hidden by other accesses.
 
 **Calculation:** For every cycle where no new access occurs (indicated by the `NoNewAccess` bit), the cost is distributed among all outstanding misses (N_x) in the MSHR.
-```
-PMC += 1 / N_x
-```
 
 ### 2.2 CARE Framework Components
 The implementation consists of four main components:
@@ -47,16 +44,50 @@ The following files were modified to implement the CARE logic:
 
 *   **`care_repl.cpp`**: Implements the core replacement logic, including SHT updates and EPV assignment.
 *   **`memory_hierarchy.h`**: Updated headers to support new CARE data structures.
-*   **`pmc_tracker.h` / `pmc_tracker.cpp`**: (New) Handles the PMC calculation logic and tracks active misses.
+*   **`pmc_tracker.h` / `pmc_tracker.cpp`**: Handles the PMC calculation logic and tracks active misses.
 *   **`cache.cpp`**: Modified the cache access method to trigger CARE policy checks and initialized the PMC tracker.
 *   **`cache.h`**: Included `pmc_tracker` definitions.
 *   **`init.cpp`**: Initialized `care_repl.cpp`
+## 4. Repository Structure
+```text
+Term-Project-38/
+│
+├── zsim/
+│   ├── src/
+│   │   ├── care_repl.h          # CARE replacement policy
+│   │   ├── pmc_tracker.cpp      # PMC measurement module
+│   │   ├── pmc_tracker.h
+│   │   ├── cache.h
+│   │   ├── cache.cpp
+│   │   ├── init.cpp
+│   │   └── memory_heirarchy.h
+│   │
+│   ├── configs/project
+│   │   ├── LRU/
+│   │   ├── LFU/
+│   │   ├── SRRIP/
+│   │   └── CARE/
+│   │
+│   ├── outputs/project
+│   │   ├── LRU/
+│   │   ├── LFU/
+│   │   ├── SRRIP/
+│   │   └── CARE/
+│   │   └── data_extract.py
+│   │   └── graph_extract.py
+│   │   └── results_analysis.xlsx  #excel sheet contains the processed results with graphs
+│             
+│
+└── README.md
 
-## 4. How to Run
+```
+## 5. How to Run
 
 ### Environment Setup
-To set up the Python environment for the first time:
+
+To set up the Python environment for the first time, run the below commands after cloning the repository into your local system.
 ```
+$ cd Term-Project-13---Repository/casim-csce614
 $ python3 -m venv venv
 $ source venv/bin/activate
 $ pip install scons
@@ -71,12 +102,16 @@ zip -F benchmarks.zip --out single-benchmark.zip && unzip single-benchmark.zip &
 
 **2. Compile ZSim:**
 ```
-$ cd zsim
 $ source setup_env
+$ cd zsim
 $ scons -j4
 ```
 
 ### Reproducing Experiments
+To run a single benchmark and generate new data 
+```
+$ ./projectrunscript <suite> <benchmark> <repl_policy>
+```
 To run the full suite of benchmarks and generate new data 
 ```
 $ python3 automate.py
@@ -86,15 +121,16 @@ $ python3 automate.py
 ```
 $ /Term-Project-13---Repository/casim-csce614/zsim/outputs/project/
 ```
-Navigate to this directory where all our outputs are generated and stored and run the below commands to generate graphs of the all teh policy's performance.
+Navigate to this directory where all our outputs are generated and stored and run the below commands to generate graphs of the all the policy's performance.
 ```
+$ cd outputs/project/
 $ python3 data_extract.py
 $ python3 graph_generate.py
 ```
-These commands will generate two folders `processed_data` and `results_graphs`. Inside teh `results_graphs` directory all comparison graphs can be found. 
+These commands will generate two folders `processed_data` and `results_graphs`. Inside the `results_graphs` directory all comparison graphs can be found. 
 
 
-## 5. References
+## 6. References
 * "CARE: A Concurrency-Aware Enhanced Lightweight Cache Management Framework", HPCA 2023.
 * ”High Performance Cache Replacement Using Re-Reference Interval Prediction (RRIP)”, ISCA, 2010."
 *   **Tools:** ZSim Simulator.
