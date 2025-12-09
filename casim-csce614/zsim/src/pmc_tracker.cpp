@@ -11,6 +11,5 @@
 
 #include "pmc_tracker.h"
 
-// Define the static constexpr member outside the class
-// This is required for C++11/14 linkage
+// Definition of static constexpr lookup table
 constexpr double PMCTracker::divisionLUT[65];

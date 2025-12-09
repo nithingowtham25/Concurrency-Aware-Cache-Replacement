@@ -7,6 +7,13 @@
 
 typedef uint64_t Address; 
 
+// PMCTracker: keeps a running "pure miss contribution" (PMC) per outstanding miss.
+//  - For each core, we track when it last accessed the cache.
+//  - If a core sees no cache access for more than baseAccessCycles, we treat that
+//    interval as "pure miss" time for the outstanding misses of that core.
+//  - During such time, each miss from that core gets +1/Nx per cycle, where Nx
+//    is the number of outstanding misses from that core.
+
 // PMC Tracker for cache level
 class PMCTracker {
 private:
