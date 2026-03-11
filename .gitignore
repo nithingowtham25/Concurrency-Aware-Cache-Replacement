@@ -1,0 +1,75 @@
+# =========================
+# Build / Compilation files
+# =========================
+build/
+*.o
+*.a
+*.so
+*.out
+*.log
+*.d
+*.gcda
+*.gcno
+
+# ZSim build artifacts
+zsim/build/
+zsim/obj/
+zsim/bin/
+
+# =========================
+# Simulation outputs
+# =========================
+outputs/
+*.stats
+*.trace
+*.dump
+*.sim
+*.result
+
+# Ignore large temporary outputs
+*.tmp
+*.temp
+
+# =========================
+# Python
+# =========================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+*.egg
+venv/
+.env
+.venv/
+
+# =========================
+# Editors / IDE
+# =========================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# =========================
+# OS generated files
+# =========================
+.DS_Store
+Thumbs.db
+
+# =========================
+# Logs
+# =========================
+*.log
+
+# =========================
+# Temporary files
+# =========================
+*.bak
+*.old
+*.cache
+
+# =========================
+# Benchmarks (optional if large)
+# =========================
+benchmarks/
